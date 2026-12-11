@@ -33,3 +33,12 @@ export function useRememberedUser(): string | null {
   }, []);
   return user;
 }
+
+/** The remembered username right now (outside React), or null. */
+export function rememberedUser(): string | null {
+  try {
+    return localStorage.getItem(KEY);
+  } catch {
+    return null;
+  }
+}

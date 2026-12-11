@@ -51,3 +51,12 @@ test("export PGN and the move list rows", () => {
   assert.deepEqual(moveRows(b), [{ number: 7, white: null, black: 0 }, { number: 8, white: 1, black: null }]);
   assert.match(toPgn(b), /\[FEN "4k3\/8\/8\/8\/8\/8\/4P3\/4K3 b - - 0 7"\]/);
 });
+
+test("a game opens where it reaches the position you're looking at", async () => {
+  const { lineFromGameAt } = await import("./analysisLine.ts");
+  const pgn = '[White "A"]\n[Black "B"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 *';
+  const afterBb5 = "r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3";
+  assert.equal(lineFromGameAt(pgn, afterBb5).cursor, 5);
+  // A position the game never reaches: open at the end.
+  assert.equal(lineFromGameAt(pgn, "8/8/8/8/8/8/8/K6k w - - 0 1").cursor, 6);
+});

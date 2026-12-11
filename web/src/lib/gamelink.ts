@@ -1,19 +1,26 @@
 /** "Review one game": understand a pasted chess.com link, game number or PGN. */
 import type { Color, GameMeta } from "./types.ts";
 
-export type GameInput = { kind: "chesscom"; number: string } | { kind: "pgn"; pgn: string };
+export type GameInput =
+  | { kind: "chesscom"; number: string; daily?: boolean }
+  | { kind: "lichess"; id: string }
+  | { kind: "pgn"; pgn: string };
 
 /**
  * chess.com links in their usual shapes (game/live, game/daily, live/game, analysis/game/live, with or
- * without query strings), a bare game number, or a PGN. Null if it's none of those.
+ * without query strings), a bare game number, a lichess.org game link, or a PGN. Null if it's none of those.
  */
 export function parseGameInput(text: string): GameInput | null {
   const s = text.trim();
   if (!s) return null;
   if (/^\s*\[\w+\s+"/.test(s) || /^1\.\s*\S/.test(s)) return { kind: "pgn", pgn: s };
   if (/^\d{5,}$/.test(s)) return { kind: "chesscom", number: s };
-  const m = s.match(/chess\.com\/(?:analysis\/)?(?:game\/(?:live|daily)|live\/game|daily\/game|game)\/(\d{5,})/i);
-  return m ? { kind: "chesscom", number: m[1] } : null;
+  // lichess.org/<8-char game id>, optionally with the 4 extra player characters, /white, /black or #ply.
+  const li = s.match(/lichess\.org\/(?:embed\/)?(?:game\/export\/)?([a-zA-Z0-9]{8})(?:[a-zA-Z0-9]{4})?(?:[/?#].*)?$/);
+  if (li) return { kind: "lichess", id: li[1] };
+  const m = s.match(/chess\.com\/(?:analysis\/)?(game\/(?:live|daily)|live\/game|daily\/game|game)\/(\d{5,})/i);
+  if (!m) return null;
+  return /daily/i.test(m[1]) ? { kind: "chesscom", number: m[2], daily: true } : { kind: "chesscom", number: m[2] };
 }
 
 /** The game number at the end of a chess.com game URL. */

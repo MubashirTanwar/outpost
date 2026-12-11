@@ -113,3 +113,12 @@ export function moveRows(line: Line): { number: number; white: number | null; bl
   }
   return rows;
 }
+
+/** A game (PGN) opened at the first point where it reaches `fen` (placement, side, castling, en passant), else at its end. */
+export function lineFromGameAt(pgn: string, fen: string): Line {
+  const line = lineFromText(pgn);
+  const key = (f: string) => f.split(" ").slice(0, 4).join(" ");
+  const want = key(fen);
+  for (let i = 0; i <= line.moves.length; i++) if (key(fenAt(line, i)) === want) return goTo(line, i);
+  return line;
+}

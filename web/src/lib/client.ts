@@ -5,7 +5,7 @@
  * when it's reachable, else falls back to browser-only mode (WASM Stockfish + localStorage).
  */
 import { api, getHealth, pollJob, type BackfillResult } from "./api";
-import { fetchDayGames, fetchGamesBetween, findGameByNumber, localDay, playerResult, tzOffset } from "./chesscom";
+import { fetchDayGames, fetchGamesBetween, findGameByNumber, findGameInMonth, localDay, playerResult, tzOffset } from "./chesscom";
 import { metaFromPgn, type GameInput } from "./gamelink";
 import { reviewPgn } from "./review";
 import type { InsightSource } from "./insights";
@@ -140,33 +140,83 @@ function loadPasted(id: string): (GameMeta & { pgn: string }) | null {
   }
 }
 
-/**
- * Where to open a pasted game: its review page path. chess.com links are looked up in the player's
- * archive; a PGN is kept locally so the review page can analyse it.
- */
-export async function locateGame(username: string, input: GameInput): Promise<string> {
-  const base = `/u/${encodeURIComponent(username)}/game/`;
-  if (input.kind === "pgn") {
-    const meta = metaFromPgn(input.pgn, username);
-    try {
-      localStorage.setItem(PASTED_PREFIX + meta.id, JSON.stringify(meta));
-      void store.putPasted(meta);
-    } catch {
-      // Browser storage full: the database copy is enough to open it.
-      if (!(await store.putPasted(meta))) throw new Error("Couldn't save the PGN in this browser (storage full?).");
-    }
-    return base + encodeURIComponent(meta.id);
-  }
-  let game: GameMeta | null;
+const colorOf = (g: GameMeta, user: string): GameMeta["player_color"] =>
+  g.white.toLowerCase() === user.toLowerCase() ? "white" : g.black.toLowerCase() === user.toLowerCase() ? "black" : null;
+
+/** Thrown when chess.com won't hand over a game directly: naming either player finds it in their archive. */
+export class NeedPlayerError extends Error {}
+
+/** Keep a game to review (here and in the database), so its review page can analyse it. */
+async function savePasted(meta: GameMeta & { pgn: string }) {
   try {
-    game = await findGameByNumber(username, input.number);
-  } catch (e) {
-    throw new Error(`Couldn't reach chess.com (${e instanceof Error ? e.message : e}). Paste the game's PGN instead.`);
+    localStorage.setItem(PASTED_PREFIX + meta.id, JSON.stringify(meta));
+    void store.putPasted(meta);
+  } catch {
+    // Browser storage full: the database copy is enough to open it.
+    if (!(await store.putPasted(meta))) throw new Error("Couldn't save the game in this browser (storage full?).");
   }
-  if (!game) {
-    throw new Error(`Game ${input.number} isn't in ${username}'s chess.com games. If it's someone else's game, paste its PGN instead (on chess.com: Share → PGN).`);
+}
+
+/** chess.com's own endpoint, through our server: players, end time and moves of any game. */
+async function chesscomGame(number: string, daily?: boolean): Promise<{ white: string; black: string; end_time: number | null; pgn: string } | null> {
+  try {
+    const res = await fetch(`/api/chesscom/game/${daily ? "daily" : "live"}/${number}`);
+    return res.ok ? await res.json() : null;
+  } catch {
+    return null;
   }
-  return `${base}${encodeURIComponent(game.id)}?day=${localDay(new Date(game.end_time * 1000))}`;
+}
+
+/**
+ * Where to open a pasted game: its review page path. Works for anyone's game:
+ * - chess.com: the game endpoint names the players and the month, so the game is read from a player's
+ *   public archive (with clock times); failing that, from the endpoint's moves alone. If chess.com
+ *   won't answer at all, `player` (either player's username) finds it in their archive instead.
+ * - lichess.org: Lichess exports any game's PGN.
+ * - PGN: kept as it is.
+ */
+export async function locateGame(username: string, input: GameInput, player?: string): Promise<string> {
+  const meta = await resolveGame(username, input, player);
+  await savePasted(meta);
+  return `/u/${encodeURIComponent(username)}/game/${encodeURIComponent(meta.id)}`;
+}
+
+/** Any game from a link or PGN, as game details plus its PGN, seen from `username`'s side if they played. */
+export async function resolveGame(username: string, input: GameInput, player?: string): Promise<GameMeta & { pgn: string }> {
+  if (input.kind === "pgn") return metaFromPgn(input.pgn, username);
+  if (input.kind === "lichess") {
+    let res: Response;
+    try {
+      res = await fetch(`https://lichess.org/game/export/${input.id}?clocks=true&evals=false&literate=false`, { headers: { Accept: "application/x-chess-pgn" } });
+    } catch {
+      throw new Error("Couldn't reach Lichess. Paste the game's PGN instead.");
+    }
+    if (res.status === 404) throw new Error(`There's no Lichess game ${input.id}.`);
+    if (!res.ok) throw new Error(`Lichess returned ${res.status}. Paste the game's PGN instead.`);
+    const meta = metaFromPgn(await res.text(), username);
+    return { ...meta, id: `li-${input.id}`, url: `https://lichess.org/${input.id}` };
+  }
+
+  const n = input.number;
+  const url = `https://www.chess.com/game/${input.daily ? "daily" : "live"}/${n}`;
+  const info = await chesscomGame(n, input.daily);
+  const names = info ? [info.white, info.black] : [player, username].filter((x): x is string => !!x);
+  // The viewer's own games first: theirs is the archive most likely to be warm.
+  names.sort((a, b) => Number(b.toLowerCase() === username.toLowerCase()) - Number(a.toLowerCase() === username.toLowerCase()));
+  for (const name of names) {
+    try {
+      const found = info?.end_time
+        ? await findGameInMonth(name, info.end_time, n, username)
+        : await findGameByNumber(name, n, 36).then((g) => (g ? { ...g, player_color: colorOf(g, username) } : null));
+      if (found?.pgn) return found as GameMeta & { pgn: string };
+    } catch {}
+  }
+  if (info) return { ...metaFromPgn(info.pgn, username), id: `cc-${n}`, url };
+  throw new NeedPlayerError(
+    player
+      ? `Game ${n} isn't in ${player}'s chess.com games. Check the username, or paste the game's PGN (on chess.com: Share → PGN).`
+      : `chess.com wouldn't hand over game ${n} directly. Enter either player's username and I'll find it in their games.`,
+  );
 }
 
 export async function getReview(username: string, gameId: string, progress?: Progress, day?: string, signal?: AbortSignal): Promise<Review> {

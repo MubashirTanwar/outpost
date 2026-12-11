@@ -28,7 +28,7 @@ export function openingFromUrl(url: string | null): string | null {
   return slug.split(/-\d+\./)[0].replace(/-/g, " ") || null;
 }
 
-function toMeta(raw: RawGame, username: string): GameMeta | null {
+export function toMeta(raw: RawGame, username: string): GameMeta | null {
   if (!raw.pgn || (raw.rules ?? "chess") !== "chess") return null;
   const u = username.toLowerCase();
   const color: Color | null =
@@ -103,6 +103,26 @@ export async function findGameByNumber(username: string, number: string, maxMont
     const data: { games: RawGame[] } = await month.json();
     const raw = data.games.find((g) => g.url.replace(/\/$/, "").endsWith(`/${number}`));
     if (raw) return toMeta(raw, username);
+  }
+  return null;
+}
+
+/**
+ * A game by number from one player's archive for the month it ended in (and the month after, for
+ * games that ended at a month boundary). Gives the archive's PGN, which has the clock times.
+ */
+export async function findGameInMonth(player: string, endTime: number, number: string, viewer: string): Promise<GameMeta | null> {
+  const d = new Date(endTime * 1000);
+  const months = [0, 1].map((k) => {
+    const x = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + k, 1));
+    return `${x.getUTCFullYear()}/${String(x.getUTCMonth() + 1).padStart(2, "0")}`;
+  });
+  for (const month of months) {
+    const res = await fetch(`${API}/player/${player.toLowerCase()}/games/${month}`);
+    if (!res.ok) continue;
+    const data: { games: RawGame[] } = await res.json();
+    const raw = data.games.find((g) => g.url.replace(/\/$/, "").endsWith(`/${number}`));
+    if (raw) return toMeta(raw, viewer);
   }
   return null;
 }

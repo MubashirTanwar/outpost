@@ -5,7 +5,6 @@ import { gameNumber, metaFromPgn, parseGameInput, pgnId } from "./gamelink.ts";
 test("chess.com links in every usual shape", () => {
   for (const url of [
     "https://www.chess.com/game/live/123456789",
-    "https://www.chess.com/game/daily/123456789",
     "chess.com/live/game/123456789",
     "https://www.chess.com/analysis/game/live/123456789?tab=review",
     "https://www.chess.com/game/123456789",
@@ -14,9 +13,17 @@ test("chess.com links in every usual shape", () => {
   ]) {
     assert.deepEqual(parseGameInput(url), { kind: "chesscom", number: "123456789" }, url);
   }
+  assert.deepEqual(parseGameInput("https://www.chess.com/game/daily/123456789"), { kind: "chesscom", number: "123456789", daily: true });
   assert.equal(parseGameInput(""), null);
   assert.equal(parseGameInput("https://lichess.org/abcdef"), null);
   assert.equal(parseGameInput("hello"), null);
+});
+
+test("lichess game links", () => {
+  for (const url of ["https://lichess.org/q7ZvsdUF", "lichess.org/q7ZvsdUFabcd", "https://lichess.org/q7ZvsdUF/black#32", "https://lichess.org/q7ZvsdUF?foo=1"]) {
+    assert.deepEqual(parseGameInput(url), { kind: "lichess", id: "q7ZvsdUF" }, url);
+  }
+  assert.equal(parseGameInput("https://lichess.org/@/someone"), null);
 });
 
 test("PGNs, with or without headers", () => {

@@ -145,6 +145,16 @@ With no backend, the Vercel deploy runs in **browser-only mode**. Game and day r
    - **Players:** sortable by games, accuracy, Game Rating, rating, XP, puzzles and last active, with a page per player showing their games, trends, puzzles by theme, streak and achievements.
    - **Records:** best accuracy, biggest overperformance, most brilliant moves, biggest blunder, longest game, and the most games, XP, puzzles and longest streak.
 
+5. Optionally set `LICHESS_TOKEN` (lichess.org → Preferences → API access tokens, no scopes) for the Lichess players' database in the opening explorer. The masters database works without it.
+
+The analysis board has an **opening explorer** with two databases:
+- **Masters:** over-the-board games, players rated 2200+.
+- **Lichess:** rated games, filterable by time control and rating.
+
+Every position shows each move's game count, the share of white wins, draws and black wins, the average rating, the opening name, and the top and recent games. Click a move to play it, or a game to load it at that position. The board's **Load** box takes a FEN, a PGN or a chess.com or Lichess game link. A game review's **Analyse** button opens the current position there.
+
+**Review one game** works for anyone's game. With a chess.com link, the server reads chess.com's game endpoint for the players and the date, and the game is then read from a player's public archive, which has the clock times. If chess.com won't answer, the app asks for either player's username. Lichess links and PGNs work too.
+
 Every table has row-level security on with no policies. The app's server connects as the database owner and isn't affected, but Supabase's public REST and GraphQL APIs (the anon key) can't read or write these tables.
 
 ## Configuration (backend)

@@ -1,7 +1,8 @@
 "use client";
 
 import { Chess, type Square } from "chess.js";
-import { ChevronFirst, ChevronLast, ChevronLeft, ChevronRight, ExternalLink, Lightbulb, RefreshCcw, RotateCcw, Sparkles } from "lucide-react";
+import Link from "next/link";
+import { ChevronFirst, ChevronLast, ChevronLeft, ChevronRight, Database, ExternalLink, Lightbulb, RefreshCcw, RotateCcw, Sparkles } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Board, type Arrow } from "@/components/Board";
@@ -13,6 +14,7 @@ import { Kittu, kittuSays, moodForClassification, type KittuMood } from "@/compo
 import { EvalGraph } from "@/components/EvalGraph";
 import { MoveList } from "@/components/MoveList";
 import { Progress } from "@/components/Progress";
+import { toPgn } from "@/lib/analysisLine";
 import { AccuracyBadge, ClassificationTable, GameRatingRow } from "@/components/ReviewSummary";
 import { gameRating, ratingClass } from "@/lib/gameRating";
 import { api } from "@/lib/api";
@@ -339,8 +341,21 @@ function ReviewPage({ params }: { params: { username: string; id: string } }) {
         <div className="flex items-center gap-2 bg-panel2 px-4 py-3">
           <Sparkles size={18} className="text-brand" />
           <h2 className="font-extrabold">Game Review</h2>
+          {moves.length > 0 && (
+            <Link
+              href={`/analysis?${new URLSearchParams({
+                pgn: toPgn({ start: moves[0].fen_before, cursor: moves.length, moves: moves.map((m) => ({ san: m.san, from: m.uci.slice(0, 2), to: m.uci.slice(2, 4), fen: m.fen_after })) }),
+                ply: String(ply),
+                ...(orientation === "black" ? { side: "black" } : {}),
+              })}`}
+              className="ml-auto flex items-center gap-1 rounded-md bg-[#3c3a37] px-2 py-1 text-xs font-bold text-soft hover:text-white"
+              title="Open this position on the analysis board, with the masters and Lichess databases"
+            >
+              <Database size={14} /> Analyse
+            </Link>
+          )}
           {meta?.url && (
-            <a href={meta.url} target="_blank" rel="noreferrer" className="ml-auto text-muted hover:text-white" title="Open on chess.com">
+            <a href={meta.url} target="_blank" rel="noreferrer" className={`${moves.length ? "" : "ml-auto"} text-muted hover:text-white`} title={meta.url.includes("lichess") ? "Open on Lichess" : "Open on chess.com"}>
               <ExternalLink size={16} />
             </a>
           )}

@@ -9,10 +9,14 @@ import { BoardEditor } from "@/components/BoardEditor";
 import { CapturedPieces } from "@/components/CapturedPieces";
 import { EngineLines } from "@/components/EngineLines";
 import { EvalBar } from "@/components/EvalBar";
-import { fenAt, goTo, lastMove, lineFromText, moveRows, newLine, play, playUci, toPgn, type Line } from "@/lib/analysisLine";
+import { ExplorerPanel } from "@/components/ExplorerPanel";
+import { fenAt, goTo, lastMove, lineFromGameAt, lineFromText, moveRows, newLine, play, playUci, toPgn, type Line } from "@/lib/analysisLine";
 import { CLASSIFY_DEPTH, classifyLine, positionsToAnalyse, type CachedEval, type MoveVerdict } from "@/lib/liveClassify";
 import { material } from "@/lib/material";
 import { judgeMove } from "@/lib/review";
+import { resolveGame } from "@/lib/client";
+import { parseGameInput } from "@/lib/gamelink";
+import { rememberedUser } from "@/lib/user";
 import { getBrowserEngine } from "@/lib/stockfish";
 import { playSound, soundForMove } from "@/lib/sounds";
 import type { Classification, EngineLine } from "@/lib/types";
@@ -90,6 +94,23 @@ export default function AnalysisPage() {
   );
   const step = (cursor: number) => go(goTo(line, cursor));
 
+  // Opened from a link: /analysis?pgn=…&ply=12 or /analysis?fen=…
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const text = q.get("pgn") ?? q.get("fen");
+    if (!text) return;
+    try {
+      const l = lineFromText(text);
+      const ply = Number(q.get("ply"));
+      go(Number.isInteger(ply) && q.has("ply") ? goTo(l, ply) : l);
+      if (q.get("side") === "black") setOrientation("black");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+    // Only on arrival.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const verdicts = useMemo(
     () => classifyLine(line, (f) => evals.current.get(f), judgeMove),
     // evalVersion: re-judge as evaluations come in.
@@ -116,13 +137,22 @@ export default function AnalysisPage() {
     return () => window.removeEventListener("keydown", onKey);
   }, [mode, line, go]);
 
-  const load = () => {
+  const [loading, setLoading] = useState(false);
+  const load = async () => {
+    setError(null);
+    // A chess.com or Lichess game link: fetch the game first.
+    const linked = parseGameInput(input);
     try {
-      go(lineFromText(input));
-      setError(null);
+      if (linked && linked.kind !== "pgn") {
+        setLoading(true);
+        const game = await resolveGame(rememberedUser() ?? "", linked);
+        go(lineFromText(game.pgn));
+      } else go(lineFromText(input));
       setInput("");
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -223,11 +253,13 @@ export default function AnalysisPage() {
           </div>
         </div>
 
+        <ExplorerPanel fen={fen} onPlay={(uci) => update(playUci(line, uci))} onLoadGame={(pgn) => go(lineFromGameAt(pgn, fen))} />
+
         <div className="card p-4">
           <h3 className="mb-2 font-bold">Load a game or position</h3>
           <textarea
             className="input h-20 w-full font-mono text-xs"
-            placeholder="Paste a FEN or a PGN"
+            placeholder="Paste a FEN, a PGN, or a chess.com / Lichess game link"
             value={input}
             onChange={(e) => {
               setInput(e.target.value);
@@ -236,8 +268,8 @@ export default function AnalysisPage() {
           />
           {error && <p className="mt-1 text-xs text-[#ff8a7a]">{error}</p>}
           <div className="mt-2 flex flex-wrap gap-2">
-            <button className="btn-secondary" onClick={load} disabled={!input.trim()}>
-              Load
+            <button className="btn-secondary" onClick={() => void load()} disabled={!input.trim() || loading}>
+              {loading ? "Loading…" : "Load"}
             </button>
             <button className="btn-secondary" onClick={() => go(newLine())} title="Back to the starting position, clearing the moves">
               <FilePlus2 size={16} /> New
