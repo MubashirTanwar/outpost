@@ -27,6 +27,9 @@ from pathlib import Path
 
 import chess
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "notes"))
+from apply_notes import apply as apply_notes, load_notes  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUTS = [ROOT / "backend" / "app" / "data" / "courses.json", ROOT / "web" / "src" / "data" / "courses.json"]
 START = chess.STARTING_FEN
@@ -131,11 +134,12 @@ def main() -> int:
     courses, problems = load(args.db)
     for p in problems:
         print("note:", p, file=sys.stderr)
+    noted = apply_notes(courses, load_notes())  # the written move explanations, courses/notes/*.json
     payload = json.dumps({"courses": courses}, ensure_ascii=False, separators=(",", ":")) + "\n"
     for out in OUTPUTS:
         out.write_text(payload)
     total = sum(c["stats"]["lines"] for c in courses)
-    print(f"Imported {len(courses)} courses, {sum(c['stats']['chapters'] for c in courses)} chapters, {total} lines.")
+    print(f"Imported {len(courses)} courses, {sum(c['stats']['chapters'] for c in courses)} chapters, {total} lines; {noted} moves have notes.")
     return 0
 
 
